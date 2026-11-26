@@ -208,3 +208,56 @@ describe('parseSharedText', () => {
     expect(parseSharedText('昨日 田中さんに 2000円 貸した', '2026-10-25')).toMatchObject({ kind: 'lend', date: '2026-10-24', amount: 2000, person: '田中' });
   });
 });
+
+import { deductionSummary, sideWithholding, takeHome } from './payslip';
+
+describe('源泉徴収・控除', () => {
+  const s: TaxSettings = { salaried: true, salaryAnnual: 4_000_000, socialInsuranceRate: 0.15, otherDeductions: 0 };
+
+  it('computes take-home pay and side-job withholding', () => {
+    expect(takeHome(300_000, { withholdingTax: 7_000, socialInsurance: 45_000, residentTax: 15_000, otherDeduction: 3_000 })).toBe(230_000);
+    expect(sideWithholding(100_000)).toBe(10_210);
+    // 100万円を超える部分は20.42%
+    expect(sideWithholding(1_100_000)).toBe(102_100 + 20_420);
+  });
+
+  it('uses the gross amount for side income and credits the withholding', () => {
+    const r = estimateTax([
+      tx({ kind: 'income', incomeType: 'side', amount: 448_950, gross: 500_000, withholdingTax: 51_050, date: '2026-06-01' }),
+    ], 2026, s);
+    expect(r.sideRevenue).toBe(500_000);
+    expect(r.sideWithheld).toBe(51_050);
+    expect(r.filingExempt).toBe(false);
+    expect(r.incomeTaxBalance).toBe(r.incomeTax - 51_050);
+  });
+
+  it('shows a possible refund when filing is not required', () => {
+    const r = estimateTax([
+      tx({ kind: 'income', incomeType: 'side', amount: 89_790, gross: 100_000, withholdingTax: 10_210, date: '2026-06-01' }),
+    ], 2026, s);
+    expect(r.filingExempt).toBe(true);
+    expect(r.incomeTax).toBe(0);
+    // 年収400万円（所得税率10%）で10万円の所得 → 所得税は約1万円なので、源泉10,210円のうち一部が戻る見込み
+    expect(r.refundIfFiling).toBeGreaterThan(0);
+    expect(r.refundIfFiling).toBeLessThan(10_210);
+  });
+
+  it('totals salary and bonus records', () => {
+    const r = estimateTax([
+      tx({ kind: 'income', incomeType: 'salary', amount: 230_000, gross: 300_000, withholdingTax: 7_000, socialInsurance: 45_000, residentTax: 15_000, otherDeduction: 3_000, date: '2026-05-25' }),
+      tx({ kind: 'income', incomeType: 'bonus', amount: 400_000, gross: 500_000, withholdingTax: 25_000, socialInsurance: 75_000, date: '2026-06-30' }),
+      tx({ kind: 'income', incomeType: 'salary', amount: 250_000, date: '2026-04-25' }),
+    ], 2026, s);
+    expect(r.payroll).toEqual({ gross: 1_050_000, withheld: 32_000, socialInsurance: 120_000, residentTax: 15_000, detailed: 2, count: 3 });
+  });
+
+  it('describes the deductions in the list', () => {
+    expect(deductionSummary(tx({ kind: 'income', incomeType: 'side', amount: 89_790, gross: 100_000, withholdingTax: 10_210 }))).toBe('額面 ¥100,000 ・ 源泉 ¥10,210');
+    expect(deductionSummary(tx({ kind: 'income', amount: 1 }))).toBe('');
+  });
+
+  it('voice input recognizes a bonus', () => {
+    expect(parseVoiceText('ボーナス50万円入った', '2026-06-30')).toMatchObject({ kind: 'income', incomeType: 'bonus', amount: 500_000 });
+    expect(parseVoiceText('給料28万円', '2026-06-25')).toMatchObject({ kind: 'income', incomeType: 'salary', amount: 280_000 });
+  });
+});

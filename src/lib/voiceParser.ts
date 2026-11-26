@@ -112,7 +112,10 @@ export function parseVoiceText(input: string, base: string = todayFn()): ParsedE
   }
 
   // 収入
-  if (/給料|給与|ボーナス|賞与/.test(rest)) {
+  if (/ボーナス|賞与/.test(rest)) {
+    return { kind: 'income', date, amount: first, incomeType: 'bonus', memo: cleanMemo(rest.replace(/(が)?(入った|入金|振込|もらった)/g, '')) };
+  }
+  if (/給料|給与/.test(rest)) {
     return { kind: 'income', date, amount: first, incomeType: 'salary', memo: cleanMemo(rest.replace(/(が)?(入った|入金|振込|もらった)/g, '')) };
   }
   if (/副業|報酬|案件|業務委託|原稿料|売上/.test(rest)) {

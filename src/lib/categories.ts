@@ -25,6 +25,7 @@ export const GROUP_LABEL: Record<ExpenseGroup, string> = {
 
 export const INCOME_LABEL: Record<IncomeType, string> = {
   salary: '給与（本業）',
+  bonus: 'ボーナス',
   side: '副業',
   other: 'その他',
 };

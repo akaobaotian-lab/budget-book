@@ -5,7 +5,7 @@ export type Kind = 'expense' | 'income' | 'lend' | 'repay' | 'keiba';
 export type ExpenseGroup = 'personal' | 'living';
 
 /** 収入の種類：本業(給与) / 副業 / その他(非課税など) */
-export type IncomeType = 'salary' | 'side' | 'other';
+export type IncomeType = 'salary' | 'bonus' | 'side' | 'other';
 
 export type Source = 'manual' | 'voice' | 'receipt' | 'gmail' | 'recurring';
 
@@ -32,6 +32,19 @@ export interface Transaction {
 
   /** kind = income */
   incomeType?: IncomeType;
+  /**
+   * 額面（総支給額・報酬額）。入力した場合、amount は手取り（額面 − 下の控除の合計）。
+   * 税金の計算には額面を使う
+   */
+  gross?: number;
+  /** 源泉徴収された所得税（復興特別所得税を含む） */
+  withholdingTax?: number;
+  /** 社会保険料（健康保険・厚生年金・雇用保険など） */
+  socialInsurance?: number;
+  /** 天引きされた住民税 */
+  residentTax?: number;
+  /** その他の控除（財形・組合費など） */
+  otherDeduction?: number;
 
   /** kind = lend / repay：相手の名前 */
   person?: string;

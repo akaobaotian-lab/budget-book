@@ -70,7 +70,7 @@ export function HomePage({ month, onEdit, onAdd, go }: PageProps) {
   const tax = useMemo(() => estimateTax(txs, year, data.settings.tax), [txs, year, data.settings.tax]);
   const recent = useMemo(() => sortByDateDesc(inMonth(txs, month)).slice(0, 8), [txs, month]);
   const incomeBy = useMemo(() => {
-    const by = { salary: 0, side: 0, other: 0 };
+    const by = { salary: 0, bonus: 0, side: 0, other: 0 };
     for (const t of inMonth(txs, month)) if (t.kind === 'income') by[t.incomeType ?? 'other'] += t.amount;
     return by;
   }, [txs, month]);
@@ -84,6 +84,7 @@ export function HomePage({ month, onEdit, onAdd, go }: PageProps) {
           total={s.totalIn}
           rows={[
             ['給与', incomeBy.salary],
+            ['ボーナス', incomeBy.bonus],
             ['副業', incomeBy.side],
             ['その他の収入', incomeBy.other],
             ['返してもらったお金', s.repay],

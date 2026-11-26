@@ -62,10 +62,33 @@ export const TEMPORARY_INCOME_DEDUCTION = 500_000;
 /** 住民税の所得割率 */
 export const RESIDENT_TAX_RATE = 0.1;
 
+/** 給与・ボーナスの記録（給与明細の内訳を入れたもの）の年間合計 */
+export interface PayrollTotals {
+  /** 額面（内訳の無い明細は手取りの金額） */
+  gross: number;
+  /** 源泉徴収された所得税 */
+  withheld: number;
+  socialInsurance: number;
+  residentTax: number;
+  /** 額面を入力した明細の件数 */
+  detailed: number;
+  count: number;
+}
+
 export interface TaxEstimate {
   year: number;
-  /** 副業収入 */
+  /** 副業収入（額面） */
   sideRevenue: number;
+  /** 副業の報酬から源泉徴収された所得税 */
+  sideWithheld: number;
+  /**
+   * 確定申告で納める所得税の見込み（副業・競馬の所得税 − 副業で源泉徴収済みの額）。
+   * マイナスなら還付の見込み
+   */
+  incomeTaxBalance: number;
+  /** 申告不要（20万円以下）でも、申告すれば戻ってくる可能性がある源泉徴収税額 */
+  refundIfFiling: number;
+  payroll: PayrollTotals;
   /** 副業経費 */
   sideExpenses: number;
   /** 雑所得（副業収入 − 経費） */
@@ -99,7 +122,10 @@ export function estimateTax(transactions: Transaction[], year: number, s: TaxSet
   const inYear = transactions.filter((t) => t.date.startsWith(`${year}-`));
   const sum = (arr: number[]) => arr.reduce((a, b) => a + b, 0);
 
-  const sideRevenue = sum(inYear.filter((t) => t.kind === 'income' && t.incomeType === 'side').map((t) => t.amount));
+  const side = inYear.filter((t) => t.kind === 'income' && t.incomeType === 'side');
+  // 額面を入力していれば額面、なければ記録した金額
+  const sideRevenue = sum(side.map((t) => t.gross ?? t.amount));
+  const sideWithheld = sum(side.map((t) => t.withholdingTax ?? 0));
   const sideExpenses = sum(inYear.filter((t) => t.kind === 'expense' && t.sideExpense).map((t) => t.amount));
   const sideIncome = Math.max(0, sideRevenue - sideExpenses);
 
@@ -126,16 +152,32 @@ export function estimateTax(transactions: Transaction[], year: number, s: TaxSet
   const taxableRT = (total: number) =>
     total - social - s.otherDeductions - basicDeductionResidentTax(total);
 
-  const it = filingExempt ? 0 : Math.max(0, incomeTax(taxableIT(withTotal)) - incomeTax(taxableIT(baseTotal)));
+  // 副業・競馬によって増える所得税（申告した場合）
+  const itIfFiled = Math.max(0, incomeTax(taxableIT(withTotal)) - incomeTax(taxableIT(baseTotal)));
+  const it = filingExempt ? 0 : itIfFiled;
   const rt = Math.max(
     0,
     Math.floor(Math.max(0, taxableRT(withTotal)) * RESIDENT_TAX_RATE) -
       Math.floor(Math.max(0, taxableRT(baseTotal)) * RESIDENT_TAX_RATE),
   );
 
+  const payrollTx = inYear.filter((t) => t.kind === 'income' && (t.incomeType === 'salary' || t.incomeType === 'bonus'));
+  const payroll: PayrollTotals = {
+    gross: sum(payrollTx.map((t) => t.gross ?? t.amount)),
+    withheld: sum(payrollTx.map((t) => t.withholdingTax ?? 0)),
+    socialInsurance: sum(payrollTx.map((t) => t.socialInsurance ?? 0)),
+    residentTax: sum(payrollTx.map((t) => t.residentTax ?? 0)),
+    detailed: payrollTx.filter((t) => t.gross != null).length,
+    count: payrollTx.length,
+  };
+
   return {
     year,
     sideRevenue,
+    sideWithheld,
+    incomeTaxBalance: filingExempt ? 0 : it - sideWithheld,
+    refundIfFiling: filingExempt ? Math.max(0, sideWithheld - itIfFiled) : 0,
+    payroll,
     sideExpenses,
     sideIncome,
     keibaPurchase,

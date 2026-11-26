@@ -29,6 +29,22 @@ export function TaxPage({ month }: { month: string }) {
             <div className="stat"><span className="stat-label">住民税（10%）</span><strong>{yen(t.residentTax)}</strong></div>
           </div>
         )}
+        {t.sideWithheld > 0 && !t.filingExempt && (
+          <div className="flow">
+            <div className="flow-row"><span>所得税の見込み</span><strong>{yen(t.incomeTax)}</strong></div>
+            <div className="flow-row"><span>副業で源泉徴収済み</span><strong>−{yen(t.sideWithheld)}</strong></div>
+            <div className="flow-row total">
+              <span>{t.incomeTaxBalance >= 0 ? '確定申告で納める所得税' : '確定申告で戻ってくる所得税'}</span>
+              <strong className={t.incomeTaxBalance >= 0 ? 'minus' : 'plus'}>約 {yen(Math.abs(t.incomeTaxBalance))}</strong>
+            </div>
+            <small className="muted">住民税は源泉徴収されないので、上の住民税は別に納めます</small>
+          </div>
+        )}
+        {t.refundIfFiling > 0 && (
+          <p className="hint">
+            副業の報酬から源泉徴収された所得税が {yen(t.sideWithheld)} あります。所得税の確定申告は不要ですが、申告すると約 {yen(t.refundIfFiling)} 戻ってくる可能性があります。
+          </p>
+        )}
         {s.salaried && (
           <>
             <div className="bar threshold"><i style={{ width: `${progress}%` }} className={progress >= 100 ? 'over' : ''} /></div>
@@ -44,13 +60,19 @@ export function TaxPage({ month }: { month: string }) {
         <h3>副業（雑所得）</h3>
         <table className="table">
           <tbody>
-            <tr><td>副業の収入</td><td className="num">{yen(t.sideRevenue)}</td></tr>
+            <tr><td>副業の収入（額面）</td><td className="num">{yen(t.sideRevenue)}</td></tr>
             <tr><td>副業の経費</td><td className="num">-{yen(t.sideExpenses)}</td></tr>
             <tr className="total"><td>所得</td><td className="num">{yen(t.sideIncome)}</td></tr>
+            {t.sideWithheld > 0 && <tr><td>源泉徴収された所得税</td><td className="num">{yen(t.sideWithheld)}</td></tr>}
           </tbody>
         </table>
-        <p className="muted small">収入の種類を「副業」にした収入と、「副業の経費」にチェックした支出から計算します。</p>
+        <p className="muted small">
+          収入の種類を「副業」にした収入と、「副業の経費」にチェックした支出から計算します。
+          収入に「源泉徴収を入れる」で報酬額（額面）と源泉徴収額を入れると、額面で計算し、源泉徴収済みの額を差し引きます。
+        </p>
       </section>
+
+      <PayrollSection year={year} />
 
       <section className="card">
         <h3>競馬（一時所得）</h3>
@@ -106,5 +128,45 @@ export function TaxPage({ month }: { month: string }) {
         </p>
       </section>
     </div>
+  );
+}
+
+/** 給与・ボーナスの記録（給与明細の内訳）の年間合計と、計算の前提への反映 */
+function PayrollSection({ year }: { year: number }) {
+  const { data, updateSettings } = useStore();
+  const s = data.settings.tax;
+  const p = useMemo(() => estimateTax(data.transactions, year, s).payroll, [data.transactions, year, s]);
+  if (p.count === 0) return null;
+
+  return (
+    <section className="card">
+      <h3>給与・ボーナス（{year}年の記録）</h3>
+      <table className="table">
+        <tbody>
+          <tr><td>額面の合計</td><td className="num">{yen(p.gross)}</td></tr>
+          <tr><td>源泉徴収された所得税</td><td className="num">{yen(p.withheld)}</td></tr>
+          <tr><td>社会保険料</td><td className="num">{yen(p.socialInsurance)}</td></tr>
+          <tr><td>住民税（天引き）</td><td className="num">{yen(p.residentTax)}</td></tr>
+        </tbody>
+      </table>
+      <p className="muted small">
+        {p.count}件の記録のうち、給与明細の内訳を入れたものは{p.detailed}件です（内訳の無いものは手取りの金額で合計しています）。
+        給与の所得税は会社の年末調整で精算されるため、上の税金の計算には含めていません。
+      </p>
+      {p.detailed > 0 && (
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => {
+            if (!confirm(`「本業の年収」を ${yen(p.gross)}、社会保険料の割合を記録から計算した値にします。よろしいですか？（1年分そろってから使うのがおすすめです）`)) return;
+            updateSettings({
+              tax: { ...s, salaryAnnual: p.gross, socialInsuranceRate: p.gross ? Math.round((p.socialInsurance / p.gross) * 1000) / 1000 : s.socialInsuranceRate },
+            });
+          }}
+        >
+          この記録を「計算の前提」の年収・社会保険料に反映
+        </button>
+      )}
+    </section>
   );
 }

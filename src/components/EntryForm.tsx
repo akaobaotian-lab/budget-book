@@ -4,6 +4,7 @@ import { EXPENSE_CATEGORIES, GROUP_LABEL, INCOME_LABEL, KIND_LABEL, defaultGroup
 import { today } from '../lib/date';
 import { parseVoiceText, type ParsedEntry } from '../lib/voiceParser';
 import { parseSharedText } from '../lib/shareParser';
+import { isPayroll, sideWithholding, takeHome } from '../lib/payslip';
 import { useStore, type NewTransaction } from '../store';
 import { VoiceButton } from './VoiceButton';
 import { ReceiptScanner } from './ReceiptScanner';
@@ -32,6 +33,12 @@ interface FormState {
   /** ご利用内容（買物など） */
   detail: string;
   incomeType: IncomeType;
+  /** 額面と控除（収入のみ・任意） */
+  gross: string;
+  withholdingTax: string;
+  socialInsurance: string;
+  residentTax: string;
+  otherDeduction: string;
   person: string;
   payout: string;
   hitCost: string;
@@ -50,6 +57,11 @@ function fromTx(t: Transaction): FormState {
     items: (t.items ?? []).join('\n'),
     detail: t.detail ?? '',
     incomeType: t.incomeType ?? 'side',
+    gross: t.gross != null ? String(t.gross) : '',
+    withholdingTax: t.withholdingTax ? String(t.withholdingTax) : '',
+    socialInsurance: t.socialInsurance ? String(t.socialInsurance) : '',
+    residentTax: t.residentTax ? String(t.residentTax) : '',
+    otherDeduction: t.otherDeduction ? String(t.otherDeduction) : '',
     person: t.person ?? '',
     payout: t.payout ? String(t.payout) : '',
     hitCost: t.hitCost ? String(t.hitCost) : '',
@@ -59,7 +71,8 @@ function fromTx(t: Transaction): FormState {
 
 const blank = (kind: Kind): FormState => ({
   kind, date: today(), amount: '', memo: '', group: 'personal', category: '食費', sideExpense: false, items: '', detail: '',
-  incomeType: 'side', person: '', payout: '', hitCost: '', source: 'manual',
+  incomeType: 'side', gross: '', withholdingTax: '', socialInsurance: '', residentTax: '', otherDeduction: '',
+  person: '', payout: '', hitCost: '', source: 'manual',
 });
 
 const KINDS: Kind[] = ['expense', 'income', 'lend', 'repay', 'keiba'];
@@ -145,9 +158,21 @@ export function EntryForm({ editing, initialKind = 'expense', initialMode = 'man
     setMode('manual');
   };
 
+  // 収入で額面を入れた場合は、手取り＝額面−控除を金額にする
+  const payroll = isPayroll(f.incomeType);
+  const deductions = {
+    withholdingTax: num(f.withholdingTax),
+    socialInsurance: payroll ? num(f.socialInsurance) : 0,
+    residentTax: payroll ? num(f.residentTax) : 0,
+    otherDeduction: payroll ? num(f.otherDeduction) : 0,
+  };
+  const hasGross = f.kind === 'income' && f.incomeType !== 'other' && num(f.gross) > 0;
+  const net = hasGross ? takeHome(num(f.gross), deductions) : null;
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const amount = num(f.amount);
+    if (net != null && net <= 0) return setError('控除の合計が額面を超えています');
+    const amount = net ?? num(f.amount);
     if (f.kind !== 'keiba' && amount <= 0) return setError('金額を入力してください');
     if (f.kind === 'keiba' && amount <= 0 && num(f.payout) <= 0) return setError('購入額か払戻額を入力してください');
     if ((f.kind === 'lend' || f.kind === 'repay') && !f.person.trim()) return setError('相手の名前を入力してください');
@@ -157,7 +182,18 @@ export function EntryForm({ editing, initialKind = 'expense', initialMode = 'man
       const items = f.items.split('\n').map((x) => x.trim()).filter(Boolean);
       Object.assign(tx, { group: f.group, category: f.category, sideExpense: f.sideExpense || undefined, items: items.length ? items : undefined, detail: f.detail.trim() || undefined });
     }
-    if (f.kind === 'income') tx.incomeType = f.incomeType;
+    if (f.kind === 'income') {
+      tx.incomeType = f.incomeType;
+      if (hasGross) {
+        Object.assign(tx, {
+          gross: num(f.gross),
+          withholdingTax: deductions.withholdingTax || undefined,
+          socialInsurance: deductions.socialInsurance || undefined,
+          residentTax: deductions.residentTax || undefined,
+          otherDeduction: deductions.otherDeduction || undefined,
+        });
+      }
+    }
     if (f.kind === 'lend' || f.kind === 'repay') tx.person = f.person.trim();
     if (f.kind === 'keiba') {
       tx.payout = num(f.payout);
@@ -168,6 +204,7 @@ export function EntryForm({ editing, initialKind = 'expense', initialMode = 'man
       // 種類が変わった場合に古い項目が残らないようにする
       updateTransaction(editing.id, {
         group: undefined, category: undefined, sideExpense: undefined, items: undefined, detail: undefined, incomeType: undefined,
+        gross: undefined, withholdingTax: undefined, socialInsurance: undefined, residentTax: undefined, otherDeduction: undefined,
         person: undefined, payout: undefined, hitCost: undefined, ...tx,
       });
     } else {
@@ -226,10 +263,17 @@ export function EntryForm({ editing, initialKind = 'expense', initialMode = 'man
             )}
 
             <label>
-              {f.kind === 'keiba' ? '購入額' : f.kind === 'lend' ? '貸した金額' : f.kind === 'repay' ? '返ってきた金額' : '金額'}
+              {f.kind === 'keiba' ? '購入額' : f.kind === 'lend' ? '貸した金額' : f.kind === 'repay' ? '返ってきた金額' : f.kind === 'income' ? '金額（手取り・入金額）' : '金額'}
               <div className="yen-input">
                 <span>¥</span>
-                <input ref={amountRef} inputMode="numeric" value={f.amount} onChange={(e) => set('amount', e.target.value)} placeholder="0" />
+                <input
+                  ref={amountRef}
+                  inputMode="numeric"
+                  value={net != null ? String(net) : f.amount}
+                  readOnly={net != null}
+                  onChange={(e) => set('amount', e.target.value)}
+                  placeholder="0"
+                />
               </div>
             </label>
 
@@ -290,6 +334,46 @@ export function EntryForm({ editing, initialKind = 'expense', initialMode = 'man
                 </div>
                 {f.incomeType === 'side' && <small className="muted">副業の収入は税金の概算に使われます</small>}
               </div>
+            )}
+
+            {f.kind === 'income' && f.incomeType !== 'other' && (
+              <details className="breakdown" open={!!f.gross}>
+                <summary>{payroll ? '給与明細の内訳（源泉徴収・控除）を入れる' : '源泉徴収を入れる'} <small className="muted">任意</small></summary>
+                <div className="form">
+                  <label>
+                    {payroll ? '額面（総支給額）' : '報酬額（額面）'}
+                    <div className="yen-input"><span>¥</span><input inputMode="numeric" value={f.gross} onChange={(e) => set('gross', e.target.value)} placeholder="0" /></div>
+                  </label>
+                  <label>
+                    所得税（源泉徴収）
+                    <div className="yen-input"><span>¥</span><input inputMode="numeric" value={f.withholdingTax} onChange={(e) => set('withholdingTax', e.target.value)} placeholder="0" /></div>
+                  </label>
+                  {!payroll && (
+                    <button type="button" className="btn small" disabled={!num(f.gross)} onClick={() => set('withholdingTax', String(sideWithholding(num(f.gross))))}>
+                      10.21% で計算（報酬から源泉徴収される場合）
+                    </button>
+                  )}
+                  {payroll && (
+                    <>
+                      <label>
+                        社会保険料（健康保険・厚生年金・雇用保険）
+                        <div className="yen-input"><span>¥</span><input inputMode="numeric" value={f.socialInsurance} onChange={(e) => set('socialInsurance', e.target.value)} placeholder="0" /></div>
+                      </label>
+                      <label>
+                        住民税
+                        <div className="yen-input"><span>¥</span><input inputMode="numeric" value={f.residentTax} onChange={(e) => set('residentTax', e.target.value)} placeholder="0" /></div>
+                      </label>
+                      <label>
+                        その他の控除（財形・組合費など）
+                        <div className="yen-input"><span>¥</span><input inputMode="numeric" value={f.otherDeduction} onChange={(e) => set('otherDeduction', e.target.value)} placeholder="0" /></div>
+                      </label>
+                    </>
+                  )}
+                  {net != null && (
+                    <p className={`keiba-net ${net > 0 ? 'plus' : 'minus'}`}>手取り {net.toLocaleString()}円（金額に入ります）</p>
+                  )}
+                </div>
+              </details>
             )}
 
             <label>

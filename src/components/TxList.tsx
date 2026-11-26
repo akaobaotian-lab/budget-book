@@ -3,6 +3,7 @@ import { GROUP_LABEL, INCOME_LABEL, KIND_LABEL } from '../lib/categories';
 import { formatDate } from '../lib/date';
 import { yen } from '../lib/format';
 import { outflow } from '../lib/summary';
+import { deductionSummary } from '../lib/payslip';
 
 const SOURCE_ICON: Record<Transaction['source'], string> = {
   manual: '',
@@ -78,6 +79,7 @@ export function TxList({ items, onEdit, groupByDate = true }: { items: Transacti
                     {t.items?.length ? (
                       <small className="tx-items">🛒 {t.items[0]}{t.items.length > 1 ? ` ほか${t.items.length - 1}点` : ''}</small>
                     ) : null}
+                    {deductionSummary(t) && <small className="tx-items">{deductionSummary(t)}</small>}
                     <small className="muted">{!groupByDate && `${formatDate(t.date)} ・ `}{tag(t)}{t.detail ? ` ・ ${t.detail}` : ''}</small>
                   </span>
                   <TxAmount t={t} />
