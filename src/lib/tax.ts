@@ -2,30 +2,67 @@ import type { TaxSettings, Transaction } from '../types';
 
 /**
  * 税金の概算計算（日本の所得税・住民税）。
- * あくまで目安。控除額は令和7年(2025年)分以降の制度をもとにしている。
+ * あくまで目安。給与所得控除・基礎控除は年分ごとの制度に合わせている
+ * （令和7年分：2025年、令和8・9年分：2026・2027年の特例、令和10年分以後）。
  */
 
-/** 給与所得控除（2025年分以降） */
-export function salaryDeduction(annual: number): number {
-  if (annual <= 0) return 0;
-  if (annual <= 1_900_000) return Math.min(annual, 650_000);
-  if (annual <= 3_600_000) return annual * 0.3 + 80_000;
-  if (annual <= 6_600_000) return annual * 0.2 + 440_000;
-  if (annual <= 8_500_000) return annual * 0.1 + 1_100_000;
-  return 1_950_000;
+/** 給与所得控除の最低額（年分ごと） */
+function minSalaryDeduction(year: number): number {
+  if (year >= 2028) return 690_000;
+  if (year >= 2026) return 740_000;
+  if (year === 2025) return 650_000;
+  return 550_000;
 }
 
-/** 所得税の基礎控除（2025・2026年分） */
-export function basicDeductionIncomeTax(totalIncome: number): number {
-  if (totalIncome <= 1_320_000) return 950_000;
-  if (totalIncome <= 3_360_000) return 880_000;
-  if (totalIncome <= 4_890_000) return 680_000;
-  if (totalIncome <= 6_550_000) return 630_000;
-  if (totalIncome <= 23_500_000) return 580_000;
-  if (totalIncome <= 24_000_000) return 480_000;
-  if (totalIncome <= 24_500_000) return 320_000;
-  if (totalIncome <= 25_000_000) return 160_000;
-  return 0;
+/** 給与所得控除 */
+export function salaryDeduction(annual: number, year = 2026): number {
+  if (annual <= 0) return 0;
+  let d: number;
+  if (annual <= 3_600_000) d = annual * 0.3 + 80_000;
+  else if (annual <= 6_600_000) d = annual * 0.2 + 440_000;
+  else if (annual <= 8_500_000) d = annual * 0.1 + 1_100_000;
+  else d = 1_950_000;
+  return Math.min(annual, Math.max(minSalaryDeduction(year), Math.floor(d)));
+}
+
+/**
+ * 給与所得の金額（給与の収入金額 − 給与所得控除）。
+ * 年末調整の表と同じく、660万円未満は4,000円未満を切り捨てた収入で計算する。
+ */
+export function salaryIncomeAmount(annual: number, year = 2026): number {
+  if (annual <= 0) return 0;
+  const min = minSalaryDeduction(year);
+  // 最低額が適用される範囲（30%＋8万円が最低額に届くまで）
+  const minRange = (min - 80_000) / 0.3;
+  if (annual <= minRange) return Math.max(0, annual - min);
+  if (annual < 6_600_000) {
+    const a = Math.floor(annual / 4_000) * 4_000;
+    if (a <= 3_600_000) return Math.floor(a * 0.7 - 80_000);
+    return Math.floor(a * 0.8 - 440_000);
+  }
+  return Math.max(0, annual - salaryDeduction(annual, year));
+}
+
+/** 所得税の基礎控除（年分ごと） */
+export function basicDeductionIncomeTax(totalIncome: number, year = 2026): number {
+  if (totalIncome > 25_000_000) return 0;
+  if (totalIncome > 24_500_000) return 160_000;
+  if (totalIncome > 24_000_000) return 320_000;
+  if (totalIncome > 23_500_000) return 480_000;
+  if (year >= 2026) {
+    // 令和8・9年分は489万円以下104万円・655万円以下67万円の特例（令和10年分以後は62万円）
+    if (year <= 2027 && totalIncome <= 4_890_000) return 1_040_000;
+    if (year <= 2027 && totalIncome <= 6_550_000) return 670_000;
+    return 620_000;
+  }
+  if (year === 2025) {
+    if (totalIncome <= 1_320_000) return 950_000;
+    if (totalIncome <= 3_360_000) return 880_000;
+    if (totalIncome <= 4_890_000) return 680_000;
+    if (totalIncome <= 6_550_000) return 630_000;
+    return 580_000;
+  }
+  return 480_000;
 }
 
 /** 住民税の基礎控除 */
@@ -142,13 +179,13 @@ export function estimateTax(transactions: Transaction[], year: number, s: TaxSet
   const remainingToThreshold = s.salaried ? Math.max(0, SIDE_INCOME_THRESHOLD - otherIncomeTotal + 1) : 0;
 
   // 本業の課税所得
-  const salaryIncome = s.salaried ? Math.max(0, s.salaryAnnual - salaryDeduction(s.salaryAnnual)) : 0;
+  const salaryIncome = s.salaried ? salaryIncomeAmount(s.salaryAnnual, year) : 0;
   const social = s.salaried ? s.salaryAnnual * s.socialInsuranceRate : 0;
   const baseTotal = salaryIncome;
   const withTotal = salaryIncome + otherIncomeTotal;
 
   const taxableIT = (total: number) =>
-    total - social - s.otherDeductions - basicDeductionIncomeTax(total);
+    total - social - s.otherDeductions - basicDeductionIncomeTax(total, year);
   const taxableRT = (total: number) =>
     total - social - s.otherDeductions - basicDeductionResidentTax(total);
 

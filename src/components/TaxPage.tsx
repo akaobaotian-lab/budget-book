@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useStore } from '../store';
+import { YearEndFormSection } from './YearEndForm';
 import { yen } from '../lib/format';
 import { SIDE_INCOME_THRESHOLD, TEMPORARY_INCOME_DEDUCTION, estimateTax } from '../lib/tax';
 
@@ -55,6 +56,8 @@ export function TaxPage({ month }: { month: string }) {
           </>
         )}
       </section>
+
+      <YearEndFormSection year={year} />
 
       <section className="card">
         <h3>副業（雑所得）</h3>

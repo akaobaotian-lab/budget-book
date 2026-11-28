@@ -373,3 +373,13 @@ ol.steps .btn { margin-bottom: 4px; }
 .breakdown { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 .breakdown summary { font-size: 14px; }
 .breakdown .form { margin-top: 10px; }
+
+/* 年末調整の書類 */
+.year-end { border: 2px solid var(--accent); }
+.form-table td:first-child { font-size: 13px; }
+.form-table strong { font-size: 16px; }
+.form-table .slash { color: var(--muted); text-align: center; }
+.deduction-rows { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+.deduction-rows li { display: flex; gap: 8px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.deduction-rows li.on { color: var(--text); font-weight: 700; background: var(--accent-soft); border-radius: 6px; }
+.deduction-rows .box { font-size: 18px; width: 1.2em; }

@@ -261,3 +261,57 @@ describe('源泉徴収・控除', () => {
     expect(parseVoiceText('給料28万円', '2026-06-25')).toMatchObject({ kind: 'income', incomeType: 'salary', amount: 280_000 });
   });
 });
+
+import { salaryDeduction, salaryIncomeAmount, basicDeductionIncomeTax } from './tax';
+import { basicDeductionForm, projectSalaryRevenue } from './yearEndForm';
+
+describe('年末調整（令和8年分）', () => {
+  const s: TaxSettings = { salaried: true, salaryAnnual: 5_000_000, socialInsuranceRate: 0.15, otherDeductions: 0 };
+
+  it('uses the 2026 salary deduction and basic deduction tables', () => {
+    expect(salaryDeduction(1_500_000, 2026)).toBe(740_000);
+    expect(salaryDeduction(1_500_000, 2025)).toBe(650_000);
+    // 年収500万円 → 給与所得356万円（4,000円未満切り捨ての計算）
+    expect(salaryIncomeAmount(5_000_000, 2026)).toBe(3_560_000);
+    expect(salaryIncomeAmount(5_001_999, 2026)).toBe(3_560_000);
+    // 最低額74万円が使われる範囲（220万円以下）
+    expect(salaryIncomeAmount(2_000_000, 2026)).toBe(1_260_000);
+    expect(salaryIncomeAmount(2_200_000, 2026)).toBe(1_460_000);
+    expect(salaryIncomeAmount(9_000_000, 2026)).toBe(7_050_000);
+    expect(basicDeductionIncomeTax(4_890_000, 2026)).toBe(1_040_000);
+    expect(basicDeductionIncomeTax(4_890_001, 2026)).toBe(670_000);
+    expect(basicDeductionIncomeTax(7_000_000, 2026)).toBe(620_000);
+    expect(basicDeductionIncomeTax(4_000_000, 2028)).toBe(620_000);
+    expect(basicDeductionIncomeTax(3_000_000, 2025)).toBe(880_000);
+  });
+
+  it('fills the basic deduction form from the records', () => {
+    const f = basicDeductionForm([
+      tx({ kind: 'income', incomeType: 'side', amount: 269_370, gross: 300_000, withholdingTax: 30_630, date: '2026-06-01' }),
+      tx({ kind: 'expense', sideExpense: true, amount: 50_000, date: '2026-06-02' }),
+      tx({ kind: 'keiba', amount: 10_000, payout: 1_200_000, hitCost: 100_000, date: '2026-05-01' }),
+    ], 2026, s, 5_000_000);
+    expect(f).toMatchObject({
+      salaryRevenue: 5_000_000,
+      salaryIncome: 3_560_000,
+      sideIncome: 250_000,
+      // (120万 − 10万 − 50万) × 1/2
+      temporaryHalf: 300_000,
+      otherIncome: 550_000,
+      totalIncome: 4_110_000,
+      kubun: 'A',
+      basicDeduction: 1_040_000,
+    });
+    expect(f.row?.label).toBe('489万円以下');
+  });
+
+  it('projects the yearly salary from the months recorded so far', () => {
+    const txs = [
+      ...Array.from({ length: 10 }, (_, i) => tx({ kind: 'income', incomeType: 'salary', amount: 230_000, gross: 300_000, date: `2026-${String(i + 1).padStart(2, '0')}-25` })),
+      tx({ kind: 'income', incomeType: 'bonus', amount: 400_000, gross: 500_000, date: '2026-06-30' }),
+    ];
+    // 1〜10月の給与300万＋ボーナス50万 ＋ 11・12月の見込み60万
+    expect(projectSalaryRevenue(txs, 2026, s, '2026-11-28')).toEqual({ amount: 4_100_000, recorded: 3_500_000, months: 10, fromRecords: true });
+    expect(projectSalaryRevenue([], 2026, s, '2026-11-28')).toMatchObject({ amount: 5_000_000, fromRecords: false });
+  });
+});
