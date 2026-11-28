@@ -161,7 +161,7 @@ export function App() {
         {tab === 'report' && <ReportPage {...props} />}
         {tab === 'lending' && <LendingPage {...props} />}
         {tab === 'keiba' && <KeibaPage {...props} />}
-        {tab === 'tax' && <TaxPage month={month} />}
+        {tab === 'tax' && <TaxPage month={month} onEdit={props.onEdit} />}
         {tab === 'recurring' && <RecurringPage />}
         {tab === 'settings' && <SettingsPage />}
       </main>

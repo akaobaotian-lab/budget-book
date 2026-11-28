@@ -349,3 +349,31 @@ describe('手取りから額面を見込む', () => {
     expect(projectSalaryRevenue(txs, 2026, s, '2026-11-28')).toEqual({ amount: 291_000 * 12 + 400_000, recorded: 291_000 * 9 + 400_000, months: 9, fromRecords: true });
   });
 });
+
+import { payrollReport } from './payslip';
+
+describe('給与・ボーナスの一覧', () => {
+  it('lists salary and bonus separately with subtotals and the months covered', () => {
+    const txs = [
+      ...[1, 2, 3, 5, 6].map((m) => tx({ id: `s${m}`, kind: 'income', incomeType: 'salary', amount: 230_000, date: `2026-0${m}-25` })),
+      tx({ id: 's4', kind: 'income', incomeType: 'salary', amount: 233_000, gross: 300_000, withholdingTax: 7_000, socialInsurance: 45_000, residentTax: 15_000, date: '2026-04-25' }),
+      tx({ id: 'b7', kind: 'income', incomeType: 'bonus', amount: 320_000, date: '2026-07-10' }),
+      tx({ id: 'old', kind: 'income', incomeType: 'salary', amount: 999, date: '2025-12-25' }),
+    ];
+    const r = payrollReport(txs, 2026, { netRatioSalary: 0.79, netRatioBonus: 0.8 });
+    expect(r.salary.rows.map((x) => [x.date, x.net, x.gross, x.estimated])).toEqual([
+      ['2026-01-25', 230_000, 291_000, true],
+      ['2026-02-25', 230_000, 291_000, true],
+      ['2026-03-25', 230_000, 291_000, true],
+      ['2026-04-25', 233_000, 300_000, false],
+      ['2026-05-25', 230_000, 291_000, true],
+      ['2026-06-25', 230_000, 291_000, true],
+    ]);
+    expect(r.salary).toMatchObject({ net: 1_383_000, gross: 1_755_000, estimated: 5 });
+    expect(r.bonus).toMatchObject({ net: 320_000, gross: 400_000, estimated: 1 });
+    expect(r.gross).toBe(2_155_000);
+    expect(r.salaryMonths).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(r.missingMonths).toEqual([]);
+    expect(payrollReport(txs.filter((t) => t.id !== 's3'), 2026).missingMonths).toEqual([3]);
+  });
+});

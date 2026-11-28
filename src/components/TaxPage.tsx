@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useStore } from '../store';
-import { measuredNetRatio } from '../lib/payslip';
+import { measuredNetRatio, payrollReport, type PayrollGroup } from '../lib/payslip';
+import type { Transaction } from '../types';
 import { YearEndFormSection } from './YearEndForm';
 import { yen } from '../lib/format';
 import { SIDE_INCOME_THRESHOLD, TEMPORARY_INCOME_DEDUCTION, estimateTax } from '../lib/tax';
 
-export function TaxPage({ month }: { month: string }) {
+export function TaxPage({ month, onEdit }: { month: string; onEdit?(t: Transaction): void }) {
   const { data, updateSettings } = useStore();
   const [year, setYear] = useState(Number(month.slice(0, 4)));
   const s = data.settings.tax;
@@ -76,7 +77,7 @@ export function TaxPage({ month }: { month: string }) {
         </p>
       </section>
 
-      <PayrollSection year={year} />
+      <PayrollSection year={year} onEdit={onEdit} />
 
       <section className="card">
         <h3>競馬（一時所得）</h3>
@@ -137,36 +138,89 @@ export function TaxPage({ month }: { month: string }) {
 }
 
 /** 給与・ボーナスの記録（給与明細の内訳）の年間合計と、計算の前提への反映 */
-function PayrollSection({ year }: { year: number }) {
+function PayrollSection({ year, onEdit }: { year: number; onEdit?(t: Transaction): void }) {
   const { data, updateSettings } = useStore();
   const s = data.settings.tax;
-  const p = useMemo(() => estimateTax(data.transactions, year, s).payroll, [data.transactions, year, s]);
-  if (p.count === 0) return null;
+  const r = useMemo(() => payrollReport(data.transactions, year, s), [data.transactions, year, s]);
+  if (r.salary.rows.length + r.bonus.rows.length === 0) return null;
+  const detailed = [...r.salary.rows, ...r.bonus.rows].filter((x) => !x.estimated).length;
+  const range = r.salaryMonths.length
+    ? `${r.salaryMonths[0]}月〜${r.salaryMonths[r.salaryMonths.length - 1]}月分（${r.salaryMonths.length}か月）`
+    : '記録なし';
+  const edit = (id: string) => {
+    const t = data.transactions.find((x) => x.id === id);
+    if (t && onEdit) onEdit(t);
+  };
+
+  const Table = ({ title, g, label }: { title: string; g: PayrollGroup; label: string }) => (
+    <>
+      <h4>{title}</h4>
+      {g.rows.length === 0 ? (
+        <p className="muted small">記録なし</p>
+      ) : (
+        <table className="table payroll">
+          <thead>
+            <tr><th>支給日</th><th>差引支給額</th><th>額面</th></tr>
+          </thead>
+          <tbody>
+            {g.rows.map((x) => (
+              <tr key={x.id} className={onEdit ? 'clickable' : ''} onClick={() => edit(x.id)}>
+                <td>{Number(x.date.slice(5, 7))}/{Number(x.date.slice(8, 10))}{x.memo ? <small className="muted"> {x.memo}</small> : null}</td>
+                <td className="num">{yen(x.net)}</td>
+                <td className="num">
+                  {yen(x.gross)}
+                  <br />
+                  <small className={x.estimated ? 'tag-est' : 'tag-in'}>{x.estimated ? '手取りから推定' : '額面を入力'}</small>
+                </td>
+              </tr>
+            ))}
+            <tr className="subtotal">
+              <td>{label}（{g.rows.length}件）</td>
+              <td className="num">{yen(g.net)}</td>
+              <td className="num">{yen(g.gross)}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+    </>
+  );
 
   return (
-    <section className="card">
+    <section className="card" id="payroll">
       <h3>給与・ボーナス（{year}年の記録）</h3>
-      <table className="table">
+      <p className="small">
+        給与：<strong>{range}</strong>
+        {r.missingMonths.length > 0 && <span className="minus">　※ {r.missingMonths.map((m) => `${m}月`).join('・')}の給与が未記録</span>}
+      </p>
+
+      <Table title="給与" g={r.salary} label="給与の小計" />
+      <Table title="ボーナス" g={r.bonus} label="ボーナスの小計" />
+
+      <table className="table payroll">
         <tbody>
-          <tr><td>額面の合計</td><td className="num">{yen(p.gross)}</td></tr>
-          <tr><td>源泉徴収された所得税</td><td className="num">{yen(p.withheld)}</td></tr>
-          <tr><td>社会保険料</td><td className="num">{yen(p.socialInsurance)}</td></tr>
-          <tr><td>住民税（天引き）</td><td className="num">{yen(p.residentTax)}</td></tr>
+          <tr className="grand">
+            <td>額面合計（給与＋ボーナス）</td>
+            <td className="num">{yen(r.gross)}</td>
+          </tr>
+          <tr><td className="muted">差引支給額の合計</td><td className="num muted">{yen(r.net)}</td></tr>
+          {r.withholdingTax > 0 && <tr><td className="muted">源泉徴収された所得税</td><td className="num muted">{yen(r.withholdingTax)}</td></tr>}
+          {r.socialInsurance > 0 && <tr><td className="muted">社会保険料</td><td className="num muted">{yen(r.socialInsurance)}</td></tr>}
+          {r.residentTax > 0 && <tr><td className="muted">住民税（天引き）</td><td className="num muted">{yen(r.residentTax)}</td></tr>}
         </tbody>
       </table>
       <p className="muted small">
-        {p.count}件の記録のうち、額面を入れたものは{p.detailed}件です。
-        {p.estimated > 0 && `額面を入れていない${p.estimated}件は、差引支給額（手取り）から額面を見込んで合計しています（下の「手取り÷額面の割合」を使用）。`}
+        「手取りから推定」は差引支給額を手取り÷額面の割合（給与{Math.round(s.netRatioSalary * 1000) / 10}%・ボーナス{Math.round(s.netRatioBonus * 1000) / 10}%）で割って見込んだ額です。
+        {onEdit && '行を押すと明細を開いて、給与明細の総支給額を入れられます。'}
         給与の所得税は会社の年末調整で精算されるため、上の税金の計算には含めていません。
       </p>
-      {p.detailed > 0 && (
+      {detailed > 0 && (
         <button
           type="button"
           className="btn small"
           onClick={() => {
-            if (!confirm(`「本業の年収」を ${yen(p.gross)}、社会保険料の割合を記録から計算した値にします。よろしいですか？（1年分そろってから使うのがおすすめです）`)) return;
+            if (!confirm(`「本業の年収」を ${yen(r.gross)}、社会保険料の割合を記録から計算した値にします。よろしいですか？（1年分そろってから使うのがおすすめです）`)) return;
             updateSettings({
-              tax: { ...s, salaryAnnual: p.gross, socialInsuranceRate: p.gross ? Math.round((p.socialInsurance / p.gross) * 1000) / 1000 : s.socialInsuranceRate },
+              tax: { ...s, salaryAnnual: r.gross, socialInsuranceRate: r.gross && r.socialInsurance ? Math.round((r.socialInsurance / r.gross) * 1000) / 1000 : s.socialInsuranceRate },
             });
           }}
         >

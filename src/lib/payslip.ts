@@ -67,3 +67,89 @@ export function deductionSummary(t: Transaction, s?: Pick<TaxSettings, 'netRatio
   if (t.otherDeduction) parts.push(`その他 ¥${t.otherDeduction.toLocaleString()}`);
   return parts.join(' ・ ');
 }
+
+export interface PayrollRow {
+  id: string;
+  date: string;
+  type: 'salary' | 'bonus';
+  memo: string;
+  /** 差引支給額（手取り） */
+  net: number;
+  /** 額面（入力した額、または手取りから見込んだ額） */
+  gross: number;
+  /** 額面を手取りから見込んだか */
+  estimated: boolean;
+  withholdingTax: number;
+  socialInsurance: number;
+  residentTax: number;
+}
+
+export interface PayrollGroup {
+  rows: PayrollRow[];
+  net: number;
+  gross: number;
+  estimated: number;
+}
+
+export interface PayrollReport {
+  salary: PayrollGroup;
+  bonus: PayrollGroup;
+  /** 給与＋ボーナスの額面合計 */
+  gross: number;
+  net: number;
+  withholdingTax: number;
+  socialInsurance: number;
+  residentTax: number;
+  /** 給与を記録した月（1〜12） */
+  salaryMonths: number[];
+  /** 最後に記録した月までで、給与の記録が無い月 */
+  missingMonths: number[];
+}
+
+/** その年の給与・ボーナスを1件ずつ（日付順）と、種類ごと・全体の合計 */
+export function payrollReport(transactions: Transaction[], year: number, s?: Pick<TaxSettings, 'netRatioSalary' | 'netRatioBonus'>): PayrollReport {
+  const rows: PayrollRow[] = transactions
+    .filter((t) => t.kind === 'income' && isPayroll(t.incomeType) && t.date.startsWith(`${year}-`))
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((t) => {
+      const g = grossOf(t, s);
+      return {
+        id: t.id,
+        date: t.date,
+        type: t.incomeType as 'salary' | 'bonus',
+        memo: t.memo,
+        net: t.amount,
+        gross: g.gross,
+        estimated: g.estimated,
+        withholdingTax: t.withholdingTax ?? 0,
+        socialInsurance: t.socialInsurance ?? 0,
+        residentTax: t.residentTax ?? 0,
+      };
+    });
+  const group = (type: 'salary' | 'bonus'): PayrollGroup => {
+    const r = rows.filter((x) => x.type === type);
+    return {
+      rows: r,
+      net: r.reduce((a, x) => a + x.net, 0),
+      gross: r.reduce((a, x) => a + x.gross, 0),
+      estimated: r.filter((x) => x.estimated).length,
+    };
+  };
+  const salary = group('salary');
+  const bonus = group('bonus');
+  const salaryMonths = [...new Set(salary.rows.map((r) => Number(r.date.slice(5, 7))))].sort((a, b) => a - b);
+  const last = salaryMonths.length ? salaryMonths[salaryMonths.length - 1] : 0;
+  const missingMonths = Array.from({ length: last }, (_, i) => i + 1).filter((m) => !salaryMonths.includes(m));
+  const sum = (k: 'withholdingTax' | 'socialInsurance' | 'residentTax') => rows.reduce((a, x) => a + x[k], 0);
+  return {
+    salary,
+    bonus,
+    gross: salary.gross + bonus.gross,
+    net: salary.net + bonus.net,
+    withholdingTax: sum('withholdingTax'),
+    socialInsurance: sum('socialInsurance'),
+    residentTax: sum('residentTax'),
+    salaryMonths,
+    missingMonths,
+  };
+}

@@ -383,3 +383,12 @@ ol.steps .btn { margin-bottom: 4px; }
 .deduction-rows li { display: flex; gap: 8px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line); color: var(--muted); }
 .deduction-rows li.on { color: var(--text); font-weight: 700; background: var(--accent-soft); border-radius: 6px; }
 .deduction-rows .box { font-size: 18px; width: 1.2em; }
+
+/* 給与・ボーナスの一覧 */
+.table.payroll { margin-top: 4px; }
+.table.payroll td { vertical-align: top; }
+.table.payroll .subtotal td { font-weight: 700; border-top: 2px solid var(--line); }
+.table.payroll .grand td { font-weight: 700; font-size: 16px; background: var(--accent-soft); }
+.tag-est, .tag-in { font-size: 11px; padding: 0 6px; border-radius: 999px; white-space: nowrap; }
+.tag-est { color: #b7791f; border: 1px solid var(--warn-line); }
+.tag-in { color: var(--plus); border: 1px solid color-mix(in srgb, var(--plus) 40%, var(--line)); }
