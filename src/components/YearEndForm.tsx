@@ -30,7 +30,7 @@ export function YearEndFormSection({ year }: { year: number }) {
         <div className="yen-input"><span>¥</span><input inputMode="numeric" value={salary} onChange={(e) => setSalary(e.target.value)} /></div>
         <small className="muted">
           {projection.fromRecords
-            ? `記録した${projection.months}か月分の給与とボーナス ${yen(projection.recorded)} に、残りの月を平均月給で見込んで足しています。冬のボーナスなど、これから入る分があれば足してください。`
+            ? `記録した${projection.months}か月分の給与とボーナスの額面 ${yen(projection.recorded)}（額面を入れていないものは差引支給額から見込んだ額）に、残りの月を平均月給で見込んで足しています。冬のボーナスなど、これから入る分があれば足してください。`
             : '給与の記録が無いため「計算の前提」の年収を入れています。源泉徴収票や給与明細をもとに直してください。'}
         </small>
       </label>

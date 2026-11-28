@@ -1,4 +1,4 @@
-import type { IncomeType, Transaction } from '../types';
+import type { IncomeType, TaxSettings, Transaction } from '../types';
 
 /** 副業の報酬の源泉徴収率（100万円以下の部分。復興特別所得税を含む） */
 export const SIDE_WITHHOLDING_RATE = 0.1021;
@@ -30,9 +30,36 @@ export function takeHome(gross: number, d: Partial<Deductions>): number {
 /** 給与明細の内訳（社会保険料・住民税）まで入れる種類か */
 export const isPayroll = (t?: IncomeType) => t === 'salary' || t === 'bonus';
 
+/** 手取り÷額面の割合の初期値（給与79%・ボーナス80%） */
+export const DEFAULT_NET_RATIO = { salary: 0.79, bonus: 0.8 };
+
+/**
+ * 給与・ボーナスの額面。入力していればその額、なければ手取り（金額）と割合から見込む（1,000円単位）。
+ * 給与・ボーナス以外は金額をそのまま返す。
+ */
+export function grossOf(t: Transaction, s?: Pick<TaxSettings, 'netRatioSalary' | 'netRatioBonus'>): { gross: number; estimated: boolean } {
+  if (t.gross != null) return { gross: t.gross, estimated: false };
+  if (t.kind !== 'income' || !isPayroll(t.incomeType)) return { gross: t.amount, estimated: false };
+  const ratio = t.incomeType === 'bonus' ? (s?.netRatioBonus || DEFAULT_NET_RATIO.bonus) : (s?.netRatioSalary || DEFAULT_NET_RATIO.salary);
+  return { gross: Math.round(t.amount / ratio / 1000) * 1000, estimated: true };
+}
+
+/** 額面を入れた記録から、実際の手取り÷額面の割合を計算する（記録が無ければ null） */
+export function measuredNetRatio(transactions: Transaction[], type: 'salary' | 'bonus'): number | null {
+  const rows = transactions.filter((t) => t.kind === 'income' && t.incomeType === type && t.gross);
+  const gross = rows.reduce((a, t) => a + t.gross!, 0);
+  const net = rows.reduce((a, t) => a + t.amount, 0);
+  return gross > 0 ? Math.round((net / gross) * 1000) / 1000 : null;
+}
+
 /** 明細一覧に出す、額面と控除の短い説明 */
-export function deductionSummary(t: Transaction): string {
-  if (t.kind !== 'income' || t.gross == null) return '';
+export function deductionSummary(t: Transaction, s?: Pick<TaxSettings, 'netRatioSalary' | 'netRatioBonus'>): string {
+  if (t.kind !== 'income') return '';
+  if (t.gross == null) {
+    // 額面の無い給与・ボーナスは、金額を手取りとして額面の目安を出す
+    if (!isPayroll(t.incomeType)) return '';
+    return `手取り ・ 額面の目安 約¥${grossOf(t, s).gross.toLocaleString()}`;
+  }
   const parts = [`額面 ¥${t.gross.toLocaleString()}`];
   if (t.withholdingTax) parts.push(`源泉 ¥${t.withholdingTax.toLocaleString()}`);
   if (t.socialInsurance) parts.push(`社保 ¥${t.socialInsurance.toLocaleString()}`);

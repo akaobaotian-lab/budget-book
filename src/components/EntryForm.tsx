@@ -4,7 +4,7 @@ import { EXPENSE_CATEGORIES, GROUP_LABEL, INCOME_LABEL, KIND_LABEL, defaultGroup
 import { today } from '../lib/date';
 import { parseVoiceText, type ParsedEntry } from '../lib/voiceParser';
 import { parseSharedText } from '../lib/shareParser';
-import { isPayroll, sideWithholding, takeHome } from '../lib/payslip';
+import { grossOf, isPayroll, sideWithholding, takeHome } from '../lib/payslip';
 import { useStore, type NewTransaction } from '../store';
 import { VoiceButton } from './VoiceButton';
 import { ReceiptScanner } from './ReceiptScanner';
@@ -333,6 +333,13 @@ export function EntryForm({ editing, initialKind = 'expense', initialMode = 'man
                   ))}
                 </div>
                 {f.incomeType === 'side' && <small className="muted">副業の収入は税金の概算に使われます</small>}
+                {payroll && !hasGross && num(f.amount) > 0 && (
+                  <small className="muted">
+                    金額は差引支給額（手取り）として記録します。額面の目安：約
+                    {grossOf({ kind: 'income', incomeType: f.incomeType, amount: num(f.amount) } as Transaction, data.settings.tax).gross.toLocaleString()}
+                    円（税金・年末調整の計算に使います）
+                  </small>
+                )}
               </div>
             )}
 

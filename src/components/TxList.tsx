@@ -4,6 +4,7 @@ import { formatDate } from '../lib/date';
 import { yen } from '../lib/format';
 import { outflow } from '../lib/summary';
 import { deductionSummary } from '../lib/payslip';
+import { useStore } from '../store';
 
 const SOURCE_ICON: Record<Transaction['source'], string> = {
   manual: '',
@@ -50,6 +51,7 @@ function TxAmount({ t }: { t: Transaction }) {
 }
 
 export function TxList({ items, onEdit, groupByDate = true }: { items: Transaction[]; onEdit(t: Transaction): void; groupByDate?: boolean }) {
+  const taxSettings = useStore().data.settings.tax;
   if (items.length === 0) return <p className="empty">明細はまだありません</p>;
 
   const groups: { date: string; items: Transaction[] }[] = [];
@@ -79,7 +81,7 @@ export function TxList({ items, onEdit, groupByDate = true }: { items: Transacti
                     {t.items?.length ? (
                       <small className="tx-items">🛒 {t.items[0]}{t.items.length > 1 ? ` ほか${t.items.length - 1}点` : ''}</small>
                     ) : null}
-                    {deductionSummary(t) && <small className="tx-items">{deductionSummary(t)}</small>}
+                    {deductionSummary(t, taxSettings) && <small className="tx-items">{deductionSummary(t, taxSettings)}</small>}
                     <small className="muted">{!groupByDate && `${formatDate(t.date)} ・ `}{tag(t)}{t.detail ? ` ・ ${t.detail}` : ''}</small>
                   </span>
                   <TxAmount t={t} />

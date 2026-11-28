@@ -87,6 +87,10 @@ export interface TaxSettings {
   socialInsuranceRate: number;
   /** その他の所得控除合計（生命保険料控除・扶養控除など） */
   otherDeductions: number;
+  /** 手取り÷額面の割合（給与）。額面を入れていない給与の額面を見込むのに使う */
+  netRatioSalary: number;
+  /** 手取り÷額面の割合（ボーナス） */
+  netRatioBonus: number;
 }
 
 export interface GmailSettings {

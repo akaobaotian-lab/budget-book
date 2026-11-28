@@ -1,5 +1,6 @@
 import type { TaxSettings, Transaction } from '../types';
 import { basicDeductionIncomeTax, estimateTax, salaryIncomeAmount } from './tax';
+import { grossOf } from './payslip';
 
 /**
  * 年末調整の「給与所得者の基礎控除申告書」に書く数字を、家計簿の記録から計算する。
@@ -88,11 +89,12 @@ export function projectSalaryRevenue(transactions: Transaction[], year: number, 
   const inYear = transactions.filter(
     (t) => t.kind === 'income' && (t.incomeType === 'salary' || t.incomeType === 'bonus') && t.date.startsWith(`${year}-`),
   );
-  const recorded = inYear.reduce((a, t) => a + (t.gross ?? t.amount), 0);
+  // 額面を入れていない明細は手取りから額面を見込む
+  const recorded = inYear.reduce((a, t) => a + grossOf(t, s).gross, 0);
   const salaryMonths = new Set(inYear.filter((t) => t.incomeType === 'salary').map((t) => t.date.slice(0, 7)));
   const months = salaryMonths.size;
   if (months === 0) return { amount: s.salaryAnnual, recorded, months, fromRecords: false };
-  const salaryOnly = inYear.filter((t) => t.incomeType === 'salary').reduce((a, t) => a + (t.gross ?? t.amount), 0);
+  const salaryOnly = inYear.filter((t) => t.incomeType === 'salary').reduce((a, t) => a + grossOf(t, s).gross, 0);
   // その年が終わっていなければ、最後に記録した月より後の月を平均月給で見込む
   const finished = Number(today.slice(0, 4)) > year;
   const lastRecorded = Math.max(...[...salaryMonths].map((m) => Number(m.slice(5, 7))));

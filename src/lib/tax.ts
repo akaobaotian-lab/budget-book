@@ -1,4 +1,5 @@
 import type { TaxSettings, Transaction } from '../types';
+import { grossOf } from './payslip';
 
 /**
  * 税金の概算計算（日本の所得税・住民税）。
@@ -101,8 +102,10 @@ export const RESIDENT_TAX_RATE = 0.1;
 
 /** 給与・ボーナスの記録（給与明細の内訳を入れたもの）の年間合計 */
 export interface PayrollTotals {
-  /** 額面（内訳の無い明細は手取りの金額） */
+  /** 額面（額面を入れていない明細は手取りから見込んだ額） */
   gross: number;
+  /** そのうち手取りから見込んだ額面の件数 */
+  estimated: number;
   /** 源泉徴収された所得税 */
   withheld: number;
   socialInsurance: number;
@@ -200,7 +203,8 @@ export function estimateTax(transactions: Transaction[], year: number, s: TaxSet
 
   const payrollTx = inYear.filter((t) => t.kind === 'income' && (t.incomeType === 'salary' || t.incomeType === 'bonus'));
   const payroll: PayrollTotals = {
-    gross: sum(payrollTx.map((t) => t.gross ?? t.amount)),
+    gross: sum(payrollTx.map((t) => grossOf(t, s).gross)),
+    estimated: payrollTx.filter((t) => grossOf(t, s).estimated).length,
     withheld: sum(payrollTx.map((t) => t.withholdingTax ?? 0)),
     socialInsurance: sum(payrollTx.map((t) => t.socialInsurance ?? 0)),
     residentTax: sum(payrollTx.map((t) => t.residentTax ?? 0)),

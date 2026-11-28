@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useStore } from '../store';
+import { measuredNetRatio } from '../lib/payslip';
 import { YearEndFormSection } from './YearEndForm';
 import { yen } from '../lib/format';
 import { SIDE_INCOME_THRESHOLD, TEMPORARY_INCOME_DEDUCTION, estimateTax } from '../lib/tax';
@@ -118,6 +119,7 @@ export function TaxPage({ month }: { month: string }) {
               </label>
             </>
           )}
+          {s.salaried && <NetRatioFields />}
           <label>
             その他の所得控除の合計（生命保険料控除・扶養控除など）
             <div className="yen-input"><span>¥</span>
@@ -153,7 +155,8 @@ function PayrollSection({ year }: { year: number }) {
         </tbody>
       </table>
       <p className="muted small">
-        {p.count}件の記録のうち、給与明細の内訳を入れたものは{p.detailed}件です（内訳の無いものは手取りの金額で合計しています）。
+        {p.count}件の記録のうち、額面を入れたものは{p.detailed}件です。
+        {p.estimated > 0 && `額面を入れていない${p.estimated}件は、差引支給額（手取り）から額面を見込んで合計しています（下の「手取り÷額面の割合」を使用）。`}
         給与の所得税は会社の年末調整で精算されるため、上の税金の計算には含めていません。
       </p>
       {p.detailed > 0 && (
@@ -171,5 +174,47 @@ function PayrollSection({ year }: { year: number }) {
         </button>
       )}
     </section>
+  );
+}
+
+/** 差引支給額（手取り）から額面を見込む割合 */
+function NetRatioFields() {
+  const { data, updateSettings } = useStore();
+  const s = data.settings.tax;
+  const measured = { salary: measuredNetRatio(data.transactions, 'salary'), bonus: measuredNetRatio(data.transactions, 'bonus') };
+  const pct = (r: number) => Math.round(r * 1000) / 10;
+  const set = (key: 'netRatioSalary' | 'netRatioBonus', v: string) => {
+    const n = Number(v) / 100;
+    if (n > 0 && n <= 1) updateSettings({ tax: { ...s, [key]: n } });
+  };
+  return (
+    <div className="field">
+      <span className="field-label">手取り÷額面の割合（額面を入れていない給与・ボーナスの額面を見込むのに使います）</span>
+      {/* 割合が変わったら入力欄を作り直して表示を合わせる */}
+      <div className="row" key={`${s.netRatioSalary}-${s.netRatioBonus}`}>
+        <label className="grow">給与
+          <div className="yen-input"><input inputMode="decimal" defaultValue={pct(s.netRatioSalary)} onBlur={(e) => set('netRatioSalary', e.target.value)} /><span>%</span></div>
+        </label>
+        <label className="grow">ボーナス
+          <div className="yen-input"><input inputMode="decimal" defaultValue={pct(s.netRatioBonus)} onBlur={(e) => set('netRatioBonus', e.target.value)} /><span>%</span></div>
+        </label>
+      </div>
+      <small className="muted">
+        例：差引支給額23万円・総支給額29万円なら約79%。
+        {(measured.salary || measured.bonus) && (
+          <>
+            {' '}額面を入れた記録から計算すると、
+            {measured.salary && `給与 ${pct(measured.salary)}%`}{measured.salary && measured.bonus && '・'}{measured.bonus && `ボーナス ${pct(measured.bonus)}%`} です。
+            <button
+              type="button"
+              className="link small"
+              onClick={() => updateSettings({ tax: { ...s, netRatioSalary: measured.salary ?? s.netRatioSalary, netRatioBonus: measured.bonus ?? s.netRatioBonus } })}
+            >
+              この割合を使う
+            </button>
+          </>
+        )}
+      </small>
+    </div>
   );
 }

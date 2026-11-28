@@ -123,7 +123,7 @@ describe('parseCardMail', () => {
 });
 
 describe('tax', () => {
-  const s: TaxSettings = { salaried: true, salaryAnnual: 4_000_000, socialInsuranceRate: 0.15, otherDeductions: 0 };
+  const s: TaxSettings = { salaried: true, salaryAnnual: 4_000_000, socialInsuranceRate: 0.15, otherDeductions: 0, netRatioSalary: 0.79, netRatioBonus: 0.8 };
   it('income tax brackets', () => {
     expect(incomeTax(1_000_000)).toBe(Math.floor(50_000 * 1.021));
     expect(incomeTax(3_000_000)).toBe(Math.floor((300_000 - 97_500) * 1.021));
@@ -212,7 +212,7 @@ describe('parseSharedText', () => {
 import { deductionSummary, sideWithholding, takeHome } from './payslip';
 
 describe('源泉徴収・控除', () => {
-  const s: TaxSettings = { salaried: true, salaryAnnual: 4_000_000, socialInsuranceRate: 0.15, otherDeductions: 0 };
+  const s: TaxSettings = { salaried: true, salaryAnnual: 4_000_000, socialInsuranceRate: 0.15, otherDeductions: 0, netRatioSalary: 0.79, netRatioBonus: 0.8 };
 
   it('computes take-home pay and side-job withholding', () => {
     expect(takeHome(300_000, { withholdingTax: 7_000, socialInsurance: 45_000, residentTax: 15_000, otherDeduction: 3_000 })).toBe(230_000);
@@ -248,7 +248,8 @@ describe('源泉徴収・控除', () => {
       tx({ kind: 'income', incomeType: 'bonus', amount: 400_000, gross: 500_000, withholdingTax: 25_000, socialInsurance: 75_000, date: '2026-06-30' }),
       tx({ kind: 'income', incomeType: 'salary', amount: 250_000, date: '2026-04-25' }),
     ], 2026, s);
-    expect(r.payroll).toEqual({ gross: 1_050_000, withheld: 32_000, socialInsurance: 120_000, residentTax: 15_000, detailed: 2, count: 3 });
+    // 額面の無い給与25万円（手取り）は 25万÷0.79 ≒ 31.6万円 と見込む
+    expect(r.payroll).toEqual({ gross: 1_116_000, estimated: 1, withheld: 32_000, socialInsurance: 120_000, residentTax: 15_000, detailed: 2, count: 3 });
   });
 
   it('describes the deductions in the list', () => {
@@ -266,7 +267,7 @@ import { salaryDeduction, salaryIncomeAmount, basicDeductionIncomeTax } from './
 import { basicDeductionForm, projectSalaryRevenue } from './yearEndForm';
 
 describe('年末調整（令和8年分）', () => {
-  const s: TaxSettings = { salaried: true, salaryAnnual: 5_000_000, socialInsuranceRate: 0.15, otherDeductions: 0 };
+  const s: TaxSettings = { salaried: true, salaryAnnual: 5_000_000, socialInsuranceRate: 0.15, otherDeductions: 0, netRatioSalary: 0.79, netRatioBonus: 0.8 };
 
   it('uses the 2026 salary deduction and basic deduction tables', () => {
     expect(salaryDeduction(1_500_000, 2026)).toBe(740_000);
@@ -313,5 +314,38 @@ describe('年末調整（令和8年分）', () => {
     // 1〜10月の給与300万＋ボーナス50万 ＋ 11・12月の見込み60万
     expect(projectSalaryRevenue(txs, 2026, s, '2026-11-28')).toEqual({ amount: 4_100_000, recorded: 3_500_000, months: 10, fromRecords: true });
     expect(projectSalaryRevenue([], 2026, s, '2026-11-28')).toMatchObject({ amount: 5_000_000, fromRecords: false });
+  });
+});
+
+import { grossOf, measuredNetRatio } from './payslip';
+
+describe('手取りから額面を見込む', () => {
+  const ratios = { netRatioSalary: 0.79, netRatioBonus: 0.8 };
+  it('estimates gross pay from take-home pay', () => {
+    expect(grossOf(tx({ kind: 'income', incomeType: 'salary', amount: 230_000 }), ratios)).toEqual({ gross: 291_000, estimated: true });
+    expect(grossOf(tx({ kind: 'income', incomeType: 'bonus', amount: 320_000 }), ratios)).toEqual({ gross: 400_000, estimated: true });
+    expect(grossOf(tx({ kind: 'income', incomeType: 'salary', amount: 230_000, gross: 300_000 }), ratios)).toEqual({ gross: 300_000, estimated: false });
+    // 副業・その他は金額のまま
+    expect(grossOf(tx({ kind: 'income', incomeType: 'side', amount: 50_000 }), ratios)).toEqual({ gross: 50_000, estimated: false });
+  });
+  it('shows which amount is take-home in the list', () => {
+    expect(deductionSummary(tx({ kind: 'income', incomeType: 'salary', amount: 230_000 }), ratios)).toBe('手取り ・ 額面の目安 約¥291,000');
+  });
+  it('measures the real ratio from detailed records', () => {
+    expect(measuredNetRatio([
+      tx({ kind: 'income', incomeType: 'salary', amount: 233_000, gross: 300_000 }),
+      tx({ kind: 'income', incomeType: 'salary', amount: 237_000, gross: 300_000 }),
+      tx({ kind: 'income', incomeType: 'salary', amount: 200_000 }),
+    ], 'salary')).toBe(0.783);
+    expect(measuredNetRatio([], 'bonus')).toBeNull();
+  });
+  it('projects the yearly gross from take-home records (1〜9月 23万円・7月賞与32万円)', () => {
+    const s: TaxSettings = { salaried: true, salaryAnnual: 4_000_000, socialInsuranceRate: 0.15, otherDeductions: 0, ...ratios };
+    const txs = [
+      ...Array.from({ length: 9 }, (_, i) => tx({ kind: 'income', incomeType: 'salary', amount: 230_000, date: `2026-0${i + 1}-25` })),
+      tx({ kind: 'income', incomeType: 'bonus', amount: 320_000, date: '2026-07-10' }),
+    ];
+    // 額面の見込み：給与29.1万×9か月＋賞与40万 ＋ 10〜12月の給与29.1万×3
+    expect(projectSalaryRevenue(txs, 2026, s, '2026-11-28')).toEqual({ amount: 291_000 * 12 + 400_000, recorded: 291_000 * 9 + 400_000, months: 9, fromRecords: true });
   });
 });

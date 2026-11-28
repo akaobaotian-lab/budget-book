@@ -8,7 +8,7 @@ import { useSync, type SyncApi } from './lib/sync/useSync';
 const STORAGE_KEY = 'budget-book-v1';
 
 export const DEFAULT_SETTINGS: Settings = {
-  tax: { salaried: true, salaryAnnual: 4_000_000, socialInsuranceRate: 0.15, otherDeductions: 0 },
+  tax: { salaried: true, salaryAnnual: 4_000_000, socialInsuranceRate: 0.15, otherDeductions: 0, netRatioSalary: 0.79, netRatioBonus: 0.8 },
   gmail: { method: 'script', scriptUrl: '', scriptToken: '', autoImport: true, clientId: '', email: '', query: DEFAULT_GMAIL_QUERY },
 };
 
