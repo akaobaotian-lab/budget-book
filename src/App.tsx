@@ -9,9 +9,22 @@ import { SettingsPage } from './components/SettingsPage';
 import { InstallButton } from './components/InstallSection';
 import { SyncBadge } from './components/SyncSection';
 import { useGmailAutoImport } from './lib/useGmailAutoImport';
+import { entriesFromLink } from './lib/addLink';
+import { useStore, type NewTransaction } from './store';
+import { KIND_LABEL, INCOME_LABEL } from './lib/categories';
+import { formatDate } from './lib/date';
+import { yen } from './lib/format';
 
 // 他の端末の「接続」QRコードから開かれた場合は、ログインのため設定画面を表示する
 const openedForSync = location.hash.includes('sync=');
+
+/** 「明細を追加するリンク」から開かれた場合、追加する明細を取り出してURLから消す */
+function takeAddLink(): NewTransaction[] {
+  if (!location.hash.includes('add=')) return [];
+  const entries = entriesFromLink(location.hash);
+  history.replaceState(null, '', location.pathname + location.search);
+  return entries;
+}
 
 const TABS: [Tab, string, string][] = [
   ['home', '🏠', 'ホーム'],
@@ -67,6 +80,18 @@ export function App() {
   const [month, setMonth] = useState(currentMonth());
   const [entry, setEntry] = useState<Entry>(initialEntry);
   const [gmailMessage, clearGmailMessage] = useGmailAutoImport();
+  const [pendingAdd, setPendingAdd] = useState<NewTransaction[]>(takeAddLink);
+  const [addedMessage, setAddedMessage] = useState('');
+
+  // アプリを開いたままのタブでリンクを開いた場合
+  useEffect(() => {
+    const onHash = () => {
+      const entries = takeAddLink();
+      if (entries.length) setPendingAdd(entries);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   useEffect(() => {
     history.replaceState({ tab } satisfies NavState, '');
@@ -141,6 +166,24 @@ export function App() {
         {tab === 'settings' && <SettingsPage />}
       </main>
 
+      {pendingAdd.length > 0 && (
+        <AddLinkDialog
+          entries={pendingAdd}
+          onDone={(n) => {
+            setPendingAdd([]);
+            if (n >= 0) setAddedMessage(n > 0 ? `✅ ${n}件の明細を追加しました` : 'すでに追加済みの明細でした');
+          }}
+        />
+      )}
+
+      {addedMessage && (
+        <div className="toast" role="status">
+          <span className="grow">{addedMessage}</span>
+          <button type="button" className="link" onClick={() => { setAddedMessage(''); go('list'); }}>見る</button>
+          <button type="button" className="icon-btn" onClick={() => setAddedMessage('')} aria-label="閉じる">✕</button>
+        </div>
+      )}
+
       {gmailMessage && (
         <div className="toast" role="status">
           <span className="grow">{gmailMessage}</span>
@@ -163,6 +206,47 @@ export function App() {
           onClose={closeEntry}
         />
       )}
+    </div>
+  );
+}
+
+/** リンクで送られた明細を、確認してから追加する */
+function AddLinkDialog({ entries, onDone }: { entries: NewTransaction[]; onDone(added: number): void }) {
+  const { data, addTransactions } = useStore();
+  const existing = new Set(data.transactions.map((t) => t.id));
+  const fresh = entries.filter((e) => !e.id || !existing.has(e.id));
+  const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+  return (
+    <div className="modal-backdrop">
+      <div className="modal" role="dialog" aria-modal="true" aria-label="明細の追加">
+        <header className="modal-head"><h2>明細を追加しますか？</h2></header>
+        <p className="muted small">リンクから{entries.length}件の明細が送られました。内容を確認して「追加」を押してください。</p>
+        <ul className="money-rows">
+          {sorted.map((e) => (
+            <li key={e.id} className={e.id && existing.has(e.id) ? 'zero' : ''}>
+              <span>
+                {formatDate(e.date)} {e.kind === 'income' ? INCOME_LABEL[e.incomeType ?? 'other'] : KIND_LABEL[e.kind]}
+                {e.memo ? `（${e.memo}）` : ''}{e.id && existing.has(e.id) ? ' ・ 追加済み' : ''}
+              </span>
+              <span className={`num ${e.kind === 'income' || e.kind === 'repay' ? 'plus' : 'minus'}`}>{yen(e.amount)}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="form-actions">
+          <span className="grow" />
+          <button type="button" className="btn" onClick={() => onDone(-1)}>追加しない</button>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => {
+              addTransactions(fresh);
+              onDone(fresh.length);
+            }}
+          >
+            {fresh.length ? `${fresh.length}件を追加` : '閉じる'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
